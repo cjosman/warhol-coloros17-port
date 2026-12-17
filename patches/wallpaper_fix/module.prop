@@ -1,0 +1,6 @@
+id=warhol_wallpaper
+name=Warhol Colorful wallpaper restore
+version=1
+versionCode=1
+author=Warhol port
+description=Reconnects the saved ColorfulEngine wallpaper after the DSU fallback.

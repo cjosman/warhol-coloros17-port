@@ -1,0 +1,6 @@
+id=warhol_perm_init
+name=Warhol Permanent ROM Runtime
+version=1.0
+versionCode=1
+author=warhol-port
+description=Runs warhol_modules.sh (SELinux Permissive, Wi-Fi/BT/RIL/AOD/WebView/FOD) and permanent runtime (Torch HAL fix, Wallpaper restore, 4 Xiaomi HAL bridges) on permanent ColorOS 17 ROM.

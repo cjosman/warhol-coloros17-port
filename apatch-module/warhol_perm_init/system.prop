@@ -1,0 +1,2 @@
+# Restore standard Android USB debugging authorization after initial bring-up
+ro.adb.secure=1
