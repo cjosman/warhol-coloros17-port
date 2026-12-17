@@ -1,3 +1,5 @@
+<a href="https://www.buymeacoffee.com/wasp0001"><img src="https://img.buymeacoffee.com/button-api/?text=Buy me a coffee&emoji=&slug=wasp0001&button_colour=000000&font_colour=ffffff&font_family=Lato&outline_colour=ffffff&coffee_colour=FFDD00" /></a>
+
 # warhol-coloros17-port
 
 Open-source HAL bridges, LSPosed framework hooks, binary patchers, APatch runtime modules, and `super` image tooling for porting **ColorOS 17 Global (`CPH2791_17.0.2.301(EX01)`, Android 17 / SDK 37)** to **Xiaomi 17T Pro (`warhol`, MediaTek Dimensity 9500 / MT6993, Kernel 6.12 GKI)** over stock HyperOS 4 (Android 16 GRF) vendor partitions.
