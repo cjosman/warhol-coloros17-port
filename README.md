@@ -1,4 +1,4 @@
-<a href="https://www.buymeacoffee.com/wasp0001"><img src="https://img.buymeacoffee.com/button-api/?text=Buy me a coffee&emoji=&slug=wasp0001&button_colour=000000&font_colour=ffffff&font_family=Lato&outline_colour=ffffff&coffee_colour=FFDD00" /></a>
+[![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/wasp0001)
 
 # warhol-coloros17-port
 
