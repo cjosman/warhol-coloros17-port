@@ -48,5 +48,11 @@ Open-source HAL bridges, LSPosed framework hooks, binary patchers, APatch runtim
 
 ---
 
+### Downloads
+- **ROM Image (`super_coloros_global_301.img`):** `https://pixeldrain.com/u/5q2h6CXR`
+  - SHA-256: `801981d83384652d72be095394ffa2ab4c32301b4ea0d68912e0d06a42bd9043`
+
+---
+
 ## License
 Original code, scripts, and documentation in this repository are released under the **MIT License** (see [LICENSE](LICENSE)). ColorOS is a trademark of OPPO; HyperOS is a trademark of Xiaomi.
