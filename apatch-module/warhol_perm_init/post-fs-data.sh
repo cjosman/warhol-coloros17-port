@@ -52,3 +52,10 @@ fi
 if [ -f /dev/warhol_torch.so ]; then
     chmod 0444 /dev/warhol_torch.so 2>/dev/null || true
 fi
+
+# Prevent init.warhol.rc warhol_permanent_late from racing with service.sh,
+# overwriting sustained perf.jar, and getting its bridge children killed on oneshot exit
+mount -o bind /dev/warhol_noop.sh /system/modules/warhol/runtime.sh 2>/dev/null || true
+
+# Silence OplusGcSupressionHelper NoSuchMethodException/NPE spam in Launcher & UI
+setprop sys.gcsupression.optimize.enable 0 2>/dev/null || true

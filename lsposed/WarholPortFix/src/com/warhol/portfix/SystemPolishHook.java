@@ -107,5 +107,18 @@ public class SystemPolishHook implements IXposedHookLoadPackage {
             });
             XposedBridge.log(TAG + "Hooked VibratorManagerService.performHapticFeedbackInternal (300..320 remap)");
         }
+
+        // 5. Silence ColorTouchNodeManagerService IOplusTouch NPE spam in system_server
+        Class<?> touchNodeSvc = XposedHelpers.findClassIfExists(
+                "com.android.server.wm.ColorTouchNodeManagerService", cl);
+        if (touchNodeSvc != null) {
+            XposedBridge.hookAllMethods(touchNodeSvc, "getOplusTouchService", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    param.setResult(null);
+                }
+            });
+            XposedBridge.log(TAG + "Hooked ColorTouchNodeManagerService.getOplusTouchService (no-op)");
+        }
     }
 }
