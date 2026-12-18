@@ -42,9 +42,10 @@ fi
 echo "[4/4] Configuring Vector LSPosed scopes (if Vector is already active)..."
 adb shell "su -c '
 CLI=/data/adb/modules/zygisk_vector/cli
+[ -x "$CLI" ] || CLI=/data/adb/lspd/cli
 if [ -x \"\$CLI\" ]; then
     \"\$CLI\" enable com.warhol.portfix
-    \"\$CLI\" scope add com.warhol.portfix system/0 android/0 com.android.systemui/0 com.android.launcher/0 com.android.settings/0 com.oplus.gesture/0 com.android.contacts/0
+    \"\$CLI\" scope add com.warhol.portfix system/0 android/0 com.android.systemui/0 com.android.launcher/0 com.android.settings/0 com.oplus.gesture/0 com.android.contacts/0 com.oplus.audio.effectcenter/0 com.oplus.obrain/0 com.android.nfc/0
     \"\$CLI\" enable com.warhol.miuicamera
     \"\$CLI\" scope add com.warhol.miuicamera com.android.camera/0
     echo SCOPES_CONFIGURED

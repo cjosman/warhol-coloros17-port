@@ -32,8 +32,47 @@ fi
 
 pm disable-user --user 0 com.oplus.ota >/dev/null 2>&1 || true
 
-# Start wallpaper restore + all 4 Xiaomi HAL bridges
-if [ -f /data/adb/warhol_wallpaper_runtime/service.sh ]; then
-    sh /data/adb/warhol_wallpaper_runtime/service.sh &
+# Silence OplusGcSupressionHelper (VMRuntime.SupressionGC NoSuchMethodException) system-wide
+if [ -x /data/adb/ap/bin/resetprop ]; then
+    /data/adb/ap/bin/resetprop -n sys.gcsupression.optimize.enable 0 2>/dev/null || true
 fi
+
+# Restore Flux/ColorfulEngine live wallpaper after first unlock if WallpaperManagerService
+# fell back to Changjiang1VideoWallpaper on boot (handles both <wp> and <kwp> setups cleanly)
+(
+    INFO=/data/system/users/0/wallpaper_info.xml
+    PREFS=/data/user_de/0/com.heytap.colorfulengine/shared_prefs/sp_theme_type_all.xml
+    COMPONENT=com.heytap.colorfulengine/.wallpaper.service.ColorfulWallpaperService
+    FALLBACK=com.android.wallpaper.livepicker/.service.video.Changjiang1VideoWallpaper
+    RESTORE_JAR=/data/adb/warhol_wallpaper_runtime/restore.jar
+
+    if [ -s "$PREFS" ] && [ -s "$RESTORE_JAR" ] && grep -q 'coz_source_path' "$PREFS" 2>/dev/null; then
+        w=0
+        while [ "$w" -lt 60 ]; do
+            if dumpsys wallpaper 2>/dev/null | grep -q '^mCurrentUserIsUnlocked=true'; then
+                break
+            fi
+            sleep 2
+            w=$((w + 1))
+        done
+        sleep 2
+        if [ "$(am get-current-user 2>/dev/null)" = "0" ] && [ -s "$INFO" ]; then
+            wp=$(grep -m1 '^<wp ' "$INFO" 2>/dev/null || true)
+            case "$wp" in
+                *" component=\"$FALLBACK\""*)
+                    stage=$(mktemp -d /data/local/tmp/warhol_wp.XXXXXX 2>/dev/null)
+                    if [ -n "$stage" ]; then
+                        chmod 755 "$stage"
+                        cp "$RESTORE_JAR" "$stage/restore.jar" && chmod 444 "$stage/restore.jar"
+                        echo "$(date) restoring Flux wallpaper ($COMPONENT)" >> /data/local/tmp/warhol_wallpaper.log
+                        /system/modules/warhol/drop_uid 1000 -c "CLASSPATH=$stage/restore.jar app_process /system/bin RestoreWallpaper $COMPONENT" >> /data/local/tmp/warhol_wallpaper.log 2>&1 || true
+                        rm -rf "$stage"
+                    fi
+                    ;;
+            esac
+        fi
+    fi
+) &
+
+# Start all 4 Xiaomi HAL bridges
 sh "$BUNDLE/bridges.sh"

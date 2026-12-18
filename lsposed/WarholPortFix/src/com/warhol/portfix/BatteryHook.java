@@ -116,14 +116,11 @@ public class BatteryHook implements IXposedHookLoadPackage {
         return 0;                         // Standard 5V
     }
 
-    private static void hookZeroIfNeg(Class<?> cls, String method) {
+    private static void hookZero(Class<?> cls, String method) {
         XposedBridge.hookAllMethods(cls, method, new XC_MethodHook() {
             @Override
-            protected void afterHookedMethod(MethodHookParam param) {
-                Object res = param.getResult();
-                if (!(res instanceof Integer) || ((Integer) res) < 0) {
-                    param.setResult(0);
-                }
+            protected void beforeHookedMethod(MethodHookParam param) {
+                param.setResult(0);
             }
         });
     }
@@ -143,102 +140,87 @@ public class BatteryHook implements IXposedHookLoadPackage {
         int hooked = 0;
 
         try {
+            // Stop repeated ServiceManager.getService("vendor.oplus.hardware.charger.ICharger/default") spam
+            XposedBridge.hookAllMethods(featCls, "connectIChargerService", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    param.setResult(null);
+                }
+            });
+            hooked++;
+
             // Critical: notifycode=-1 sets all fault bits (0x2/0x20 -> mCharging=false, bit 30 -> "Slow charging"!)
-            hookZeroIfNeg(featCls, "getPsyBatteryNotify");
-            hookZeroIfNeg(featCls, "getPsyBatteryShortStatus");
-            hookZeroIfNeg(featCls, "getBattShortIcOtpStatus");
-            hookZeroIfNeg(featCls, "getPsyUsbStatus");
-            hookZeroIfNeg(featCls, "getBmsHeatingStatus");
+            hookZero(featCls, "getPsyBatteryNotify");
+            hookZero(featCls, "getPsyBatteryShortStatus");
+            hookZero(featCls, "getBattShortIcOtpStatus");
+            hookZero(featCls, "getPsyUsbStatus");
+            hookZero(featCls, "getBmsHeatingStatus");
             hooked += 5;
 
             XposedBridge.hookAllMethods(featCls, "getPsyOtgOnline", new XC_MethodHook() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    Object res = param.getResult();
-                    if (!(res instanceof Integer) || ((Integer) res) < 0) {
-                        param.setResult(readSysInt("/sys/class/power_supply/usb/otg_enable", 0));
-                    }
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    param.setResult(readSysInt("/sys/class/power_supply/usb/otg_enable", 0));
                 }
             });
             hooked++;
 
             XposedBridge.hookAllMethods(featCls, "getUIsohValue", new XC_MethodHook() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    Object res = param.getResult();
-                    if (!(res instanceof Integer) || ((Integer) res) <= 0) {
-                        int soh = readSysInt("/sys/class/power_supply/bms/soh", -1);
-                        if (soh >= 1 && soh <= 100) param.setResult(soh);
-                    }
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    int soh = readSysInt("/sys/class/power_supply/bms/soh", -1);
+                    param.setResult((soh >= 1 && soh <= 100) ? soh : -1);
                 }
             });
             hooked++;
 
             XposedBridge.hookAllMethods(featCls, "getPsyBatteryFcc", new XC_MethodHook() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    Object res = param.getResult();
-                    if (!(res instanceof Integer) || ((Integer) res) <= 0) {
-                        int fcc = readSysInt("/sys/class/power_supply/bms/fcc", -1);
-                        if (fcc >= 1000 && fcc <= 15000) param.setResult(fcc);
-                    }
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    int fcc = readSysInt("/sys/class/power_supply/bms/fcc", -1);
+                    param.setResult((fcc >= 1000 && fcc <= 15000) ? fcc : -1);
                 }
             });
             hooked++;
 
             XposedBridge.hookAllMethods(featCls, "getPsyBatteryRm", new XC_MethodHook() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    Object res = param.getResult();
-                    if (!(res instanceof Integer) || ((Integer) res) <= 0) {
-                        int rm = readSysInt("/sys/class/power_supply/bms/rm", -1);
-                        if (rm >= 0) param.setResult(rm);
-                    }
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    int rm = readSysInt("/sys/class/power_supply/bms/rm", -1);
+                    param.setResult(rm >= 0 ? rm : -1);
                 }
             });
             hooked++;
 
             XposedBridge.hookAllMethods(featCls, "getFastCharge", new XC_MethodHook() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    Object res = param.getResult();
-                    if (!(res instanceof Integer) || ((Integer) res) <= 0) {
-                        param.setResult(isFastCharging() ? 1 : 0);
-                    }
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    param.setResult(isFastCharging() ? 1 : 0);
                 }
             });
             hooked++;
 
             XposedBridge.hookAllMethods(featCls, "getBattPPSChgIng", new XC_MethodHook() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    Object res = param.getResult();
-                    if (!(res instanceof Integer) || ((Integer) res) < 0) {
-                        param.setResult(isFastCharging() ? 1 : 0);
-                    }
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    param.setResult(isFastCharging() ? 1 : 0);
                 }
             });
             hooked++;
 
             XposedBridge.hookAllMethods(featCls, "getBattPPSChgPower", new XC_MethodHook() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    Object res = param.getResult();
-                    if (!(res instanceof Integer) || ((Integer) res) <= 0) {
-                        param.setResult(getChargeWatts());
-                    }
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    param.setResult(getChargeWatts());
                 }
             });
             hooked++;
 
             XposedBridge.hookAllMethods(featCls, "getChgConfig", new XC_MethodHook() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    Object res = param.getResult();
-                    if (res != null && !"-1".equals(res.toString()) && !res.toString().isEmpty()) {
-                        return;
-                    }
+                protected void beforeHookedMethod(MethodHookParam param) {
                     if (param.args == null || param.args.length < 1 || !(param.args[0] instanceof Integer)) {
+                        param.setResult("-1");
                         return;
                     }
                     int flag = (Integer) param.args[0];
@@ -251,6 +233,8 @@ public class BatteryHook implements IXposedHookLoadPackage {
                     } else if (flag == 24) {
                         int susp = readSysInt("/sys/class/power_supply/battery/input_suspend", 0);
                         param.setResult(susp == 1 ? "1" : "0");
+                    } else {
+                        param.setResult("-1");
                     }
                 }
             });
@@ -258,60 +242,45 @@ public class BatteryHook implements IXposedHookLoadPackage {
 
             XposedBridge.hookAllMethods(featCls, "getPsyChargeTech", new XC_MethodHook() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    Object res = param.getResult();
-                    if (!(res instanceof Integer) || ((Integer) res) < 0) {
-                        param.setResult(getChargerTech());
-                    }
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    param.setResult(getChargerTech());
                 }
             });
             hooked++;
 
             XposedBridge.hookAllMethods(featCls, "getPsyFastChgType", new XC_MethodHook() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    Object res = param.getResult();
-                    if (!(res instanceof Integer) || ((Integer) res) < 0) {
-                        param.setResult(getChargerTech());
-                    }
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    param.setResult(getChargerTech());
                 }
             });
             hooked++;
 
             XposedBridge.hookAllMethods(featCls, "getWiredOtgOnline", new XC_MethodHook() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    Object res = param.getResult();
-                    if (!(res instanceof Integer) || ((Integer) res) < 0) {
-                        param.setResult(readSysInt("/sys/class/power_supply/usb/otg_enable", 0));
-                    }
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    param.setResult(readSysInt("/sys/class/power_supply/usb/otg_enable", 0));
                 }
             });
             hooked++;
 
             XposedBridge.hookAllMethods(featCls, "getWirelessAdapterPower", new XC_MethodHook() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    Object res = param.getResult();
-                    if (!(res instanceof Integer) || ((Integer) res) < 0) {
-                        param.setResult(getWirelessWatts());
-                    }
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    param.setResult(getWirelessWatts());
                 }
             });
             hooked++;
 
             XposedBridge.hookAllMethods(featCls, "getWirelessTXEnable", new XC_MethodHook() {
                 @Override
-                protected void afterHookedMethod(MethodHookParam param) {
-                    Object res = param.getResult();
-                    if (res == null || res.toString().isEmpty()) {
-                        int mode = readSysInt("/sys/class/power_supply/wireless/reverse_chg_mode", 0);
-                        int st = readSysInt("/sys/class/power_supply/wireless/reverse_chg_state", 0);
-                        if (mode == 1) {
-                            param.setResult(st >= 2 ? "charging" : "enable");
-                        } else {
-                            param.setResult("disable");
-                        }
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    int mode = readSysInt("/sys/class/power_supply/wireless/reverse_chg_mode", 0);
+                    int st = readSysInt("/sys/class/power_supply/wireless/reverse_chg_state", 0);
+                    if (mode == 1) {
+                        param.setResult(st >= 2 ? "charging" : "enable");
+                    } else {
+                        param.setResult("disable");
                     }
                 }
             });

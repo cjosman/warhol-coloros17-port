@@ -58,4 +58,8 @@ fi
 mount -o bind /dev/warhol_noop.sh /system/modules/warhol/runtime.sh 2>/dev/null || true
 
 # Silence OplusGcSupressionHelper NoSuchMethodException/NPE spam in Launcher & UI
-setprop sys.gcsupression.optimize.enable 0 2>/dev/null || true
+if [ -x /data/adb/ap/bin/resetprop ]; then
+    /data/adb/ap/bin/resetprop -n sys.gcsupression.optimize.enable 0 2>/dev/null || true
+else
+    setprop sys.gcsupression.optimize.enable 0 2>/dev/null || true
+fi
