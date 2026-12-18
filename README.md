@@ -18,7 +18,7 @@ Open-source HAL bridges, LSPosed framework hooks, binary patchers, APatch runtim
 │   ├── charge_bridge/                # ColorOS Charging Limit & Bypass Charging <-> Xiaomi IMiCharge v2
 │   ├── display_bridge/               # ColorOS Color Modes & OSIE Video <-> Xiaomi IDisplayFeature / MIDSPP
 │   └── net_bridge/                   # IMiNetAIDLService / minetd safety audit (intentionally read-only)
-├── lsposed/WarholPortFix/            # Vector LSPosed module (FOD, Face AIDL v4, Battery/SuperVOOC, Contacts, RTW)
+├── lsposed/WarholPortFix/            # Vector LSPosed module (FOD, Face AIDL v4, Battery/SuperVOOC, Torch Level, Contacts, RTW)
 ├── patches/
 │   ├── camera/                       # Camera ID 6 eviction patch, Torch HAL abort patch, MiuiCamera privapp XML
 │   └── wallpaper_fix/                # ColorfulEngine live wallpaper persistence helper
@@ -41,6 +41,7 @@ Open-source HAL bridges, LSPosed framework hooks, binary patchers, APatch runtim
 3. **Camera & Torch**
    - `patch_cam6.py`: Patches `libcsextimpl.so` (`customIntelligentEviction`) so MockCamera ID 6 does not evict Camera ID 5 after 12MP capture.
    - `torch_patch.py`: Patches `libmtkcam_devicemgr.torch.so` so querying torch power while off returns `ENODEV` instead of aborting the Camera HAL.
+   - `FlashlightLevelHook.java`: Scales ColorOS SystemUI's 4-step flashlight slider (`1..4`) to Xiaomi Camera 0's `1..100` hardware torch strength range (`15/40/70/100`).
 4. **Native Xiaomi HAL Bridges**
    - `game_touch`, `game_perf`, `charge_bridge`, and `display_bridge` run as lightweight background daemons staged by `warhol_perm_init/service.sh`, translating ColorOS settings/events into native Xiaomi AIDL HAL calls.
    - `BatteryHook.java` installs 14 `system_server` hooks via `WarholPortFix` to fix `notifycode=-1`, eliminate false slow-charging warnings, restore status bar charging state, and report accurate SuperVOOC/wattage/SOH/FCC telemetry.
