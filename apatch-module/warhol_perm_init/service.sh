@@ -22,6 +22,14 @@ for pair in "whgame:2000" "whperf:0" "whcharge:0" "whdisp:0"; do
     restorecon -R "$dir" 2>/dev/null || true
 done
 
+# Apply updated sustained-boost warhol_perf jar if bundled in module
+MODDIR=${0%/*}
+if [ -f "$MODDIR/perf.jar" ]; then
+    cp -f "$MODDIR/perf.jar" /data/local/tmp/whperf/perf.jar
+    chmod 0644 /data/local/tmp/whperf/perf.jar
+    restorecon /data/local/tmp/whperf/perf.jar 2>/dev/null || true
+fi
+
 pm disable-user --user 0 com.oplus.ota >/dev/null 2>&1 || true
 
 # Start wallpaper restore + all 4 Xiaomi HAL bridges
