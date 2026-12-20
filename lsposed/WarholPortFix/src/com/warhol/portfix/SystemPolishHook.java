@@ -132,29 +132,35 @@ public class SystemPolishHook implements IXposedHookLoadPackage {
             return;
         }
 
-        // 1. Silence ProjectManager & PerformanceManager NPEs
-        Class<?> projMgr = XposedHelpers.findClassIfExists(
-                "com.oplus.hardware.project.ProjectManager", cl);
-        if (projMgr != null) {
-            XposedBridge.hookAllMethods(projMgr, "getProjectService", new XC_MethodHook() {
-                @Override
-                protected void beforeHookedMethod(MethodHookParam param) {
-                    param.setResult(null);
-                }
-            });
-            XposedBridge.log(TAG + "Hooked ProjectManager.getProjectService in " + pkg);
+        // 1. Silence ProjectManager & PerformanceManager NPEs (android.os.* in ColorOS 17)
+        for (String clsName : new String[]{
+                "android.os.ProjectManager",
+                "com.oplus.hardware.project.ProjectManager"}) {
+            Class<?> projMgr = XposedHelpers.findClassIfExists(clsName, cl);
+            if (projMgr != null) {
+                XposedBridge.hookAllMethods(projMgr, "getProjectService", new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        param.setResult(null);
+                    }
+                });
+                XposedBridge.log(TAG + "Hooked " + clsName + ".getProjectService in " + pkg);
+            }
         }
 
-        Class<?> perfMgr = XposedHelpers.findClassIfExists(
-                "com.oplus.hardware.performance.PerformanceManager", cl);
-        if (perfMgr != null) {
-            XposedBridge.hookAllMethods(perfMgr, "getPerformanceService", new XC_MethodHook() {
-                @Override
-                protected void beforeHookedMethod(MethodHookParam param) {
-                    param.setResult(null);
-                }
-            });
-            XposedBridge.log(TAG + "Hooked PerformanceManager.getPerformanceService in " + pkg);
+        for (String clsName : new String[]{
+                "android.os.PerformanceManager",
+                "com.oplus.hardware.performance.PerformanceManager"}) {
+            Class<?> perfMgr = XposedHelpers.findClassIfExists(clsName, cl);
+            if (perfMgr != null) {
+                XposedBridge.hookAllMethods(perfMgr, "getPerformanceService", new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        param.setResult(null);
+                    }
+                });
+                XposedBridge.log(TAG + "Hooked " + clsName + ".getPerformanceService in " + pkg);
+            }
         }
 
         // 2. Silence OplusGcSupressionHelper (VMRuntime.SupressionGC NoSuchMethodException)

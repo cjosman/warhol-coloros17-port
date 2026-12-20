@@ -58,8 +58,12 @@ fi
 mount -o bind /dev/warhol_noop.sh /system/modules/warhol/runtime.sh 2>/dev/null || true
 
 # Silence OplusGcSupressionHelper NoSuchMethodException/NPE spam in Launcher & UI
+# and enable SurfaceFlinger idle refresh-rate drop (120/144Hz -> 60Hz on static screen)
 if [ -x /data/adb/ap/bin/resetprop ]; then
     /data/adb/ap/bin/resetprop -n sys.gcsupression.optimize.enable 0 2>/dev/null || true
+    /data/adb/ap/bin/resetprop -n ro.surface_flinger.set_idle_timer_ms 1100 2>/dev/null || true
+    /data/adb/ap/bin/resetprop -n ro.surface_flinger.set_touch_timer_ms 1100 2>/dev/null || true
+    /data/adb/ap/bin/resetprop -n ro.surface_flinger.use_content_detection_for_refresh_rate true 2>/dev/null || true
 else
     setprop sys.gcsupression.optimize.enable 0 2>/dev/null || true
 fi

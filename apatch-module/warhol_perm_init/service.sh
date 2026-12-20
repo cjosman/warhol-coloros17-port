@@ -37,6 +37,12 @@ if [ -x /data/adb/ap/bin/resetprop ]; then
     /data/adb/ap/bin/resetprop -n sys.gcsupression.optimize.enable 0 2>/dev/null || true
 fi
 
+# Enable native Android cgroup v2 cached-apps freezer & standby (ColorOS HANS daemon is inactive on warhol)
+settings put global cached_apps_freezer enabled 2>/dev/null || true
+device_config put activity_manager_native_boot use_freezer true 2>/dev/null || true
+settings put global app_standby_enabled 1 2>/dev/null || true
+settings put global adaptive_battery_management_enabled 1 2>/dev/null || true
+
 # Restore Flux/ColorfulEngine live wallpaper after first unlock if WallpaperManagerService
 # fell back to Changjiang1VideoWallpaper on boot (handles both <wp> and <kwp> setups cleanly)
 (
