@@ -398,5 +398,35 @@ public class SystemPolishHook implements IXposedHookLoadPackage {
             });
             XposedBridge.log(TAG + "Hooked OplusRefreshRateData.getPreferredRefreshRateId (settingMode 4: 120->144Hz)");
         }
+
+        // 9. Fix in-call proximity screen-off: OPPO's TYPE_OPLUS_PSENSOR_QCOM (33171067) collides
+        //    with Xiaomi's "offhand" sensor on warhol, causing DisplayPowerProximityStateController
+        //    to listen to offhand instead of virtual_prx (Sensor.TYPE_PROXIMITY=8).
+        //    Clearing OPLUS_PSENSOR_LIST makes OplusProximitySensorScreenOnOff.registerPSensor()
+        //    return false and fall back cleanly to standard TYPE_PROXIMITY (virtual_prx).
+        final Class<?> oplusProx = XposedHelpers.findClassIfExists(
+                "com.android.server.display.feature.power.OplusProximitySensorScreenOnOff", cl);
+        if (oplusProx != null) {
+            try {
+                Object listObj = XposedHelpers.getStaticObjectField(oplusProx, "OPLUS_PSENSOR_LIST");
+                if (listObj instanceof java.util.List) {
+                    ((java.util.List<?>) listObj).clear();
+                    XposedBridge.log(TAG + "Cleared OplusProximitySensorScreenOnOff.OPLUS_PSENSOR_LIST (fallback to TYPE_PROXIMITY)");
+                }
+            } catch (Throwable t) {
+                XposedBridge.log(TAG + "OPLUS_PSENSOR_LIST clear failed: " + t);
+            }
+            XposedBridge.hookAllMethods(oplusProx, "registerPSensor", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    try {
+                        Object listObj = XposedHelpers.getStaticObjectField(oplusProx, "OPLUS_PSENSOR_LIST");
+                        if (listObj instanceof java.util.List && !((java.util.List<?>) listObj).isEmpty()) {
+                            ((java.util.List<?>) listObj).clear();
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            });
+        }
     }
 }
