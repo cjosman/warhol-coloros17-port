@@ -434,5 +434,28 @@ public class SystemPolishHook implements IXposedHookLoadPackage {
                 }
             });
         }
+
+        // 10. Allow SurfaceFlinger idle timer (1100ms) to drop 120/144Hz -> 60Hz on static screens:
+        //     ColorOS calls DisplayModeDirector.AppRequestObserver.setAppRequest with min=120, max=120,
+        //     clamping SurfaceFlinger primaryRanges to [120, 120]. Clearing min (>60Hz -> 0f) keeps
+        //     full 120/144Hz on touch/scroll while allowing 60Hz idle drop.
+        for (String dmdClsName : new String[]{
+                "com.android.server.display.mode.DisplayModeDirector$AppRequestObserver",
+                "com.android.server.display.mode.DisplayModeDirector"}) {
+            Class<?> dmdCls = XposedHelpers.findClassIfExists(dmdClsName, cl);
+            if (dmdCls != null) {
+                XposedBridge.hookAllMethods(dmdCls, "setAppRequest", new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        if (param.args != null && param.args.length >= 5
+                                && param.args[3] instanceof Float
+                                && ((Float) param.args[3]) > 60.0f) {
+                            param.args[3] = 0.0f;
+                        }
+                    }
+                });
+                XposedBridge.log(TAG + "Hooked " + dmdClsName + ".setAppRequest (allow 60Hz idle drop)");
+            }
+        }
     }
 }

@@ -63,7 +63,6 @@ mount -o bind /dev/warhol_noop.sh /system/modules/warhol/runtime.sh 2>/dev/null 
 if [ -x /data/adb/ap/bin/resetprop ]; then
     /data/adb/ap/bin/resetprop -n sys.gcsupression.optimize.enable 0 2>/dev/null || true
     /data/adb/ap/bin/resetprop -n persist.oplus.display.vrr.adfr 0 2>/dev/null || true
-    /data/adb/ap/bin/resetprop -n persist.oplus.display.vrr 0 2>/dev/null || true
     /data/adb/ap/bin/resetprop -n ro.display.underscreen.lightsensor.support 0 2>/dev/null || true
     /data/adb/ap/bin/resetprop -n ro.oplus.key.actionbutton 0 2>/dev/null || true
     /data/adb/ap/bin/resetprop -n ro.surface_flinger.set_idle_timer_ms 1100 2>/dev/null || true
