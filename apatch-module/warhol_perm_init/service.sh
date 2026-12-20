@@ -43,6 +43,13 @@ device_config put activity_manager_native_boot use_freezer true 2>/dev/null || t
 settings put global app_standby_enabled 1 2>/dev/null || true
 settings put global adaptive_battery_management_enabled 1 2>/dev/null || true
 
+# UI fluidity: mark top-app/foreground latency-sensitive and cut ZRAM major-fault stalls
+echo 1 > /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 2>/dev/null || true
+echo 1 > /dev/cpuctl/foreground/cpu.uclamp.latency_sensitive 2>/dev/null || true
+echo 5 > /dev/cpuctl/top-app/cpu.uclamp.min 2>/dev/null || true
+echo 0 > /proc/sys/vm/page-cluster 2>/dev/null || true
+echo 40 > /proc/sys/vm/swappiness 2>/dev/null || true
+
 # Restore Flux/ColorfulEngine live wallpaper after first unlock if WallpaperManagerService
 # fell back to Changjiang1VideoWallpaper on boot (handles both <wp> and <kwp> setups cleanly)
 (
