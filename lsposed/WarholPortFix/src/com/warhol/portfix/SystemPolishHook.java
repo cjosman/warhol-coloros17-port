@@ -447,10 +447,13 @@ public class SystemPolishHook implements IXposedHookLoadPackage {
                 XposedBridge.hookAllMethods(dmdCls, "setAppRequest", new XC_MethodHook() {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) {
-                        if (param.args != null && param.args.length >= 5
-                                && param.args[3] instanceof Float
-                                && ((Float) param.args[3]) > 60.0f) {
-                            param.args[3] = 0.0f;
+                        if (param.args != null && param.args.length >= 5) {
+                            if (param.args[2] instanceof Float && ((Float) param.args[2]) > 60.0f) {
+                                param.args[2] = 0.0f;
+                            }
+                            if (param.args[3] instanceof Float && ((Float) param.args[3]) > 60.0f) {
+                                param.args[3] = 0.0f;
+                            }
                         }
                     }
                 });
