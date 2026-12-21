@@ -460,5 +460,23 @@ public class SystemPolishHook implements IXposedHookLoadPackage {
                 XposedBridge.log(TAG + "Hooked " + dmdClsName + ".setAppRequest (allow 60Hz idle drop)");
             }
         }
+
+        // 11. Unlock native Android cgroup v2 CachedAppOptimizer freezer on stock Xiaomi kernel:
+        //     ColorOS CachedAppOptimizerExtImpl.checkFreezeProc() returns false (virtual-freeze)
+        //     for all user apps expecting OPPO's kernel hans module, leaving 0 apps frozen.
+        //     Returning true lets Android 17's official cgroup v2 freezer work natively.
+        Class<?> caoExt = XposedHelpers.findClassIfExists(
+                "com.android.server.am.CachedAppOptimizerExtImpl", cl);
+        if (caoExt != null) {
+            XC_MethodHook returnTrue = new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    param.setResult(Boolean.TRUE);
+                }
+            };
+            XposedBridge.hookAllMethods(caoExt, "checkFreezeProc", returnTrue);
+            XposedBridge.hookAllMethods(caoExt, "checkUnfreezeProc", returnTrue);
+            XposedBridge.log(TAG + "Hooked CachedAppOptimizerExtImpl.checkFreezeProc/checkUnfreezeProc (native cgroup v2 freezer)");
+        }
     }
 }
