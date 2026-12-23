@@ -22,13 +22,22 @@ for pair in "whgame:2000" "whperf:0" "whcharge:0" "whdisp:0"; do
     restorecon -R "$dir" 2>/dev/null || true
 done
 
-# Apply updated sustained-boost warhol_perf jar if bundled in module
+# Apply updated bridge jars/libs if bundled in module
 MODDIR=${0%/*}
-if [ -f "$MODDIR/perf.jar" ]; then
-    cp -f "$MODDIR/perf.jar" /data/local/tmp/whperf/perf.jar
-    chmod 0644 /data/local/tmp/whperf/perf.jar
-    restorecon /data/local/tmp/whperf/perf.jar 2>/dev/null || true
-fi
+for spec in \
+    "perf.jar:/data/local/tmp/whperf/perf.jar" \
+    "charge.jar:/data/local/tmp/whcharge/charge.jar" \
+    "display.jar:/data/local/tmp/whdisp/display.jar" \
+    "game.jar:/data/local/tmp/whgame/game.jar" \
+    "libgame.so:/data/local/tmp/whgame/libgame.so"; do
+    src="$MODDIR/${spec%%:*}"
+    dst="${spec#*:}"
+    if [ -f "$src" ]; then
+        cp -f "$src" "$dst"
+        chmod 0644 "$dst"
+        restorecon "$dst" 2>/dev/null || true
+    fi
+done
 
 pm disable-user --user 0 com.oplus.ota >/dev/null 2>&1 || true
 
@@ -49,6 +58,9 @@ echo 1 > /dev/cpuctl/foreground/cpu.uclamp.latency_sensitive 2>/dev/null || true
 echo 5 > /dev/cpuctl/top-app/cpu.uclamp.min 2>/dev/null || true
 echo 0 > /proc/sys/vm/page-cluster 2>/dev/null || true
 echo 40 > /proc/sys/vm/swappiness 2>/dev/null || true
+
+# Disable Xiaomi millet_binder netlink hook (millet daemon is absent on ColorOS; prevents failed netlink overhead)
+echo 0 > /sys/module/millet_core/parameters/millet_binder_switch 2>/dev/null || true
 
 # Restore Flux/ColorfulEngine live wallpaper after first unlock if WallpaperManagerService
 # fell back to Changjiang1VideoWallpaper on boot (handles both <wp> and <kwp> setups cleanly)

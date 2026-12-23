@@ -11,17 +11,17 @@ Open-source HAL bridges, LSPosed framework hooks, binary patchers, APatch runtim
 ## Repository Structure
 
 ```text
-├── apatch-module/warhol_perm_init/   # Permanent APatch runtime module (FOD, AOD, VoLTE, Torch, 4 bridges)
+├── apatch-module/warhol_perm_init/   # Permanent APatch runtime module (FOD, AOD, VoLTE, Torch, 4 bridges, kernel tuning)
 ├── bridges/
-│   ├── game_touch/                   # ColorOS Game Mode <-> Xiaomi ITouchFeature bridge
-│   ├── game_perf/                    # ColorOS Performance Mode <-> Xiaomi UniPerf / MTK perfLockAcq bridge
-│   ├── charge_bridge/                # ColorOS Charging Limit & Bypass Charging <-> Xiaomi IMiCharge v2
-│   ├── display_bridge/               # ColorOS Color Modes & OSIE Video <-> Xiaomi IDisplayFeature / MIDSPP
+│   ├── game_touch/                   # Event-driven ITouchFeature bridge (Game Mode, DT2W, SingleTap AOD, Edge, Glove)
+│   ├── game_perf/                    # Sustained ColorOS Performance Mode <-> Xiaomi UniPerf / MTK perfLockAcq bridge
+│   ├── charge_bridge/                # Event-driven IMiCharge v2 + MT6379 HW Bypass & Charging Limit bridge
+│   ├── display_bridge/               # Event-driven IDisplayFeature v2 + mi_thermald thermal sync bridge
 │   └── net_bridge/                   # IMiNetAIDLService / minetd safety audit (intentionally read-only)
-├── lsposed/WarholPortFix/            # Vector LSPosed module (FOD, Face AIDL v4, Battery/SuperVOOC, Torch Level, Contacts, RTW)
+├── lsposed/WarholPortFix/            # Vector LSPosed module (FOD, Face, Battery, O-Haptics, Dual-ALS, 144Hz, Privacy, Freezer)
 ├── patches/
 │   ├── camera/                       # Camera ID 6 eviction patch, Torch HAL abort patch, MiuiCamera privapp XML
-│   └── wallpaper_fix/                # ColorfulEngine live wallpaper persistence helper
+│   └── wallpaper_fix/                # ColorfulEngine / Flux live wallpaper persistence helper
 ├── tools/super_packer/               # Physical super metadata inspector, sparse extractor, packer, drop_uid
 └── scripts/                          # Safe Fastboot flasher & automated post-APatch/LSPosed scope setup
 ```
@@ -34,17 +34,25 @@ Open-source HAL bridges, LSPosed framework hooks, binary patchers, APatch runtim
    - `vendor_a`, `odm_a`, `vendor_dlkm_a`, `odm_dlkm_a`, `system_dlkm_a`, `mi_product_a`, `mi_ext_a`, and `vbmeta*` remain untouched stock HyperOS 4 partitions.
    - An `init_boot` `fs_wrap` shim strips AVB flags for `system`/`system_ext` in RAM and disables conflicting HyperOS `/system/*` overlay mounts without touching `vbmeta` flags.
    - `/system/system_ext/etc/init/config/skip_mount.cfg` prevents `fstab.mt6993` from mounting HyperOS `mi_ext` overlays on top of ColorOS 17.
-2. **Biometrics & Display**
-   - **FOD (Optical + Local HBM):** Ensures `/dev/mi_display/disp_feature -> /dev/disp_feature` (`0666`) exists at `post-fs-data` before `mfp-daemon` starts, plus `WarholPortFix` bridges `IXiaomiFingerprint` `extCmd` states for screen-off and deep-sleep unlock.
-   - **AOD:** Mounts patched `FrameworkResOverlay.apk` (`0444`, fixed timestamp `2009-01-01 02:00:00`) over `/vendor/overlay/FrameworkResOverlay/FrameworkResOverlay.apk` for Doze component routing and `config_screenBrightnessDoze`.
-   - **Face Unlock:** Hooks `FaceAuthenticationClientExtImpl` so Xiaomi `mifaced` (AIDL v4) uses `authenticateWithContext()`.
+2. **Biometrics, Display & 144 Hz Polish**
+   - **FOD (Optical + Local HBM):** Ensures `/dev/mi_display/disp_feature -> /dev/disp_feature` (`0666`) exists at `post-fs-data` before `mfp-daemon` starts. `WarholPortFix` bridges `IXiaomiFingerprint` `extCmd` states (including `CMD_NOTIFY_FOD_LOWBRIGHTNESS_ALLOW_STATE` = `7`) and keeps `PRIORITY_FOD_SHOW` at `warhol`'s native `120 Hz` LHBM rate to eliminate the brief 144 Hz OLED gamma flash during fingerprint scan.
+   - **144 Hz + 60 Hz Idle Drop:** Unlocks native `144 Hz` in UI/apps when High refresh rate is selected while unclamping `DisplayModeDirector.setAppRequest` so SurfaceFlinger's idle timer drops static screens down to `60 Hz`.
+   - **Dual-ALS & Auto-Brightness:** Bridges ColorOS `SensorDelegate` to Xiaomi's front (`android.sensor.light` / `tcs3720_als`) and rear (`xiaomi.sensor.lux_b` / `sip2326_back`) light sensors plus `BrightnessHook` gamma calibration.
+   - **AOD & In-Call Proximity:** Mounts patched `FrameworkResOverlay.apk` (`0444`, fixed timestamp `2009-01-01 02:00:00`) for AOD/Doze, and clears OPPO's colliding `OPLUS_PSENSOR_LIST` so calls use Xiaomi's native `TYPE_PROXIMITY` (`virtual_prx`).
+   - **Face Unlock & Privacy Password/App Lock:** Hooks `FaceAuthenticationClientExtImpl` for Xiaomi `mifaced` (AIDL v4) and bridges `CryptoEngManager` in `PrivacyCryptoHook` so Private Safe & App Lock work without OPPO RPMB hardware.
 3. **Camera & Torch**
    - `patch_cam6.py`: Patches `libcsextimpl.so` (`customIntelligentEviction`) so MockCamera ID 6 does not evict Camera ID 5 after 12MP capture.
    - `torch_patch.py`: Patches `libmtkcam_devicemgr.torch.so` so querying torch power while off returns `ENODEV` instead of aborting the Camera HAL.
    - `FlashlightLevelHook.java`: Scales ColorOS SystemUI's 4-step flashlight slider (`1..4`) to Xiaomi Camera 0's `1..100` hardware torch strength range (`15/40/70/100`).
-4. **Native Xiaomi HAL Bridges**
-   - `game_touch`, `game_perf`, `charge_bridge`, and `display_bridge` run as lightweight background daemons staged by `warhol_perm_init/service.sh`, translating ColorOS settings/events into native Xiaomi AIDL HAL calls.
-   - `BatteryHook.java` installs 14 `system_server` hooks via `WarholPortFix` to fix `notifycode=-1`, eliminate false slow-charging warnings, restore status bar charging state, and report accurate SuperVOOC/wattage/SOH/FCC telemetry.
+4. **Zero-Polling Native Xiaomi HAL Bridges & System-Wide O-Haptics**
+   - **`warhol_charge` (`ChargeBridge`):** Kernel `inotify` (`FileObserver`) on `/data/system/users/0/settings_system.xml` + pure local sysfs checks. Bridges ColorOS Charging Limit (50–95%, 2% hysteresis, UI sync), Smart Charging Protection, Cool Charging (`IMiCharge` TX 41), and true MT6379 Hardware Bypass (`primary_chg/bypass_mode`, ~0 mA battery draw while gaming).
+   - **`warhol_display` (`DisplayBridge`):** Kernel `inotify` bridge to Xiaomi `IDisplayFeature` v2 (Auto P3, Vivid, Standard, Color Temp `case 23`, True Tone `case 32`, Dark Mode OLED `case 38`, OSIE Video `case 27`, Video Super Resolution `case 67`) + feeds real panel screen state & balance mode to Xiaomi `mi_thermald`.
+   - **`warhol_touch` (`GameTouch` + `libgame.so`):** Event-driven `inotify` bridge to Xiaomi `ITouchFeature` (Game Mode + GameTurbo `10001/10003/10004`, Double-Tap to Wake `mode 14`, Single-Tap AOD `mode 34`, Edge Mistouch Prevention `mode 7`, Glove Mode `mode 40`) with a hard C++ guard that never touches FOD (`mode 10`).
+   - **`warhol_perf` (`GamePerf`):** Sustained MediaTek `perfLockAcq` boost via Xiaomi UniPerf HAL.
+   - **System-Wide `aw86927` O-Haptics & Battery Hooks:** `SystemPolishHook` routes `OplusVibratorManager` directly to Xiaomi's native `android.hardware.vibrator.IVibrator/default` HAL and remaps ColorOS (`300..320`) + Gboard (`9`) haptic constants. `BatteryHook` installs 32 `OplusBatteryServiceFeature` hooks (charging limit/bypass/wireless/reverse-wireless/SOH/FCC/SuperVOOC).
+5. **Battery Life, Fluidity & Kernel Cleanup**
+   - Unlocks Android 17's native cgroup v2 `CachedAppOptimizer` app freezer on the stock Xiaomi kernel (`CachedAppOptimizerExtImpl.checkFreezeProc`).
+   - Disables broken Xiaomi `millet_binder_switch` in `warhol_perm_init/service.sh`, applies UI fluidity uclamp/VM tuning (`latency_sensitive=1`, `page-cluster=0`, `swappiness=40`), and silences missing OPPO vendor HAL logcat spam (`HidlDisplayPanelFeature`, biometric `HealthMonitor`, `OplusVibratorManager`, `ProjectManager`, `PerformanceManager`, `AudioxService`, `OBrain`, `Athena`, `OplusWalletObserver`).
 
 ---
 

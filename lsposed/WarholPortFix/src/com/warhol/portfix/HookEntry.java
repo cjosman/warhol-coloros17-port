@@ -71,6 +71,9 @@ public class HookEntry implements IXposedHookLoadPackage {
             public void run() {
                 sendExtCmdSync(4, 1);
                 sendExtCmdSync(6, 1);
+                // CMD_NOTIFY_FOD_LOWBRIGHTNESS_ALLOW_STATE (7): lets Xiaomi FodEngineCore
+                // use low-brightness local-HBM capture in dim ambient instead of forcing full 1300nit flash
+                sendExtCmdSync(7, 1);
                 sendExtCmdSync(1, 1);
             }
         });

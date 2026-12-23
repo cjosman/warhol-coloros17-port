@@ -1,9 +1,13 @@
 package com.warhol.portfix;
 
 import android.content.Context;
+import android.os.IBinder;
+import android.os.Parcel;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.provider.Settings;
+
+import java.lang.reflect.Method;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
@@ -32,6 +36,104 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
  */
 public class SystemPolishHook implements IXposedHookLoadPackage {
     private static final String TAG = "[WarholPortFix.Polish] ";
+    private static final String VIB_SVC = "android.hardware.vibrator.IVibrator/default";
+    private static final String VIB_DESC = "android.hardware.vibrator.IVibrator";
+    private static final int VIB_TX_OFF = 2;
+    private static final int VIB_TX_ON = 3;
+    private static final int VIB_TX_PERFORM = 4;
+
+    private static volatile IBinder sVibBinder;
+    private static final ThreadLocal<Boolean> sInKeepHighRefreshRate = new ThreadLocal<>();
+
+    private static IBinder getXiaomiVibratorBinder() {
+        IBinder b = sVibBinder;
+        if (b != null && b.pingBinder()) return b;
+        try {
+            Class<?> sm = Class.forName("android.os.ServiceManager");
+            Method checkService = sm.getMethod("checkService", String.class);
+            b = (IBinder) checkService.invoke(null, VIB_SVC);
+            if (b != null) sVibBinder = b;
+            return b;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static int mapOplusEffectToAidl(int effectId) {
+        // Standard AOSP Effect enum: 0=CLICK, 1=DOUBLE_CLICK, 2=TICK, 5=HEAVY_CLICK, 21=TEXTURE_TICK
+        if (effectId == 0 || effectId == 1 || effectId == 2
+                || effectId == 152 || effectId == 153 || effectId == 154
+                || effectId == 302 || effectId == 303 || effectId == 307) {
+            return 2; // TICK
+        }
+        if (effectId == 3 || effectId == 68 || effectId == 69 || effectId == 151) {
+            return 5; // HEAVY_CLICK
+        }
+        if (effectId == 4 || effectId == 5 || effectId == 6) {
+            return 1; // DOUBLE_CLICK
+        }
+        return 0; // CLICK
+    }
+
+    private static int xiaomiVibPerform(int effectId, byte strength) {
+        IBinder b = getXiaomiVibratorBinder();
+        if (b == null) return 15;
+        int aidlEffect = mapOplusEffectToAidl(effectId);
+        byte aidlStrength = (strength < 0) ? 0 : (strength > 2 ? 2 : strength);
+        Parcel in = Parcel.obtain();
+        Parcel out = Parcel.obtain();
+        try {
+            in.writeInterfaceToken(VIB_DESC);
+            in.writeInt(aidlEffect);
+            in.writeByte(aidlStrength);
+            in.writeStrongBinder(null);
+            if (b.transact(VIB_TX_PERFORM, in, out, 0)) {
+                out.readException();
+                int ms = out.readInt();
+                return ms > 0 ? ms : 15;
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            in.recycle();
+            out.recycle();
+        }
+        return 15;
+    }
+
+    private static void xiaomiVibOn(int durationMs) {
+        IBinder b = getXiaomiVibratorBinder();
+        if (b == null) return;
+        int clamped = Math.max(5, Math.min(500, durationMs));
+        Parcel in = Parcel.obtain();
+        Parcel out = Parcel.obtain();
+        try {
+            in.writeInterfaceToken(VIB_DESC);
+            in.writeInt(clamped);
+            in.writeStrongBinder(null);
+            b.transact(VIB_TX_ON, in, out, 0);
+            out.readException();
+        } catch (Throwable ignored) {
+        } finally {
+            in.recycle();
+            out.recycle();
+        }
+    }
+
+    private static void xiaomiVibOff() {
+        IBinder b = getXiaomiVibratorBinder();
+        if (b == null) return;
+        Parcel in = Parcel.obtain();
+        Parcel out = Parcel.obtain();
+        try {
+            in.writeInterfaceToken(VIB_DESC);
+            b.transact(VIB_TX_OFF, in, out, 0);
+            out.readException();
+        } catch (Throwable ignored) {
+        } finally {
+            in.recycle();
+            out.recycle();
+        }
+    }
 
     private static void vibrateFallback(Context ctx, int effectType) {
         if (ctx == null) return;
@@ -77,12 +179,32 @@ public class SystemPolishHook implements IXposedHookLoadPackage {
         boolean isAec = "com.oplus.audio.effectcenter".equals(pkg);
         boolean isObrain = "com.oplus.obrain".equals(pkg);
         boolean isNfc = "com.android.nfc".equals(pkg);
+        boolean isAthena = "com.oplus.athena".equals(pkg);
 
-        if (!isSystem && !isUiPkg && !isAec && !isObrain && !isNfc) {
+        if (!isSystem && !isUiPkg && !isAec && !isObrain && !isNfc && !isAthena) {
             return;
         }
 
         ClassLoader cl = lpparam.classLoader;
+
+        // 8d. Silence Athena missing vendor.oplus.hardware.performance.V1_0.IPerformance ClassNotFoundException spam
+        if (isAthena) {
+            for (String[] pair : new String[][]{
+                    {"com.oplus.athena.client.action.em.r3", "r"},
+                    {"h1.e", "h"}}) {
+                Class<?> c = XposedHelpers.findClassIfExists(pair[0], cl);
+                if (c != null) {
+                    XposedBridge.hookAllMethods(c, pair[1], new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam param) {
+                            param.setResult(null);
+                        }
+                    });
+                    XposedBridge.log(TAG + "Hooked " + pair[0] + "." + pair[1] + " in com.oplus.athena (no-op)");
+                }
+            }
+            return;
+        }
 
         // 8a. Stop AEC.AudioxService 3s infinite AudioEffect (41f6c0f4) retry loop
         if (isAec) {
@@ -265,16 +387,18 @@ public class SystemPolishHook implements IXposedHookLoadPackage {
         }
 
         // 4. Bridge ColorOS SensorDelegate dual-ALS lookup to Xiaomi's native front + rear light sensors
+        //    Exact ColorOS 17 class: com.android.server.display.feature.ambience.events.delegate.SensorDelegate
+        //    Methods: findMainLightSensor(String), findAuxLightSensor(String), findSensorByName(String)
         Class<?> sensorDelegate = XposedHelpers.findClassIfExists(
-                "com.android.server.display.sensor.SensorDelegate", cl);
+                "com.android.server.display.feature.ambience.events.delegate.SensorDelegate", cl);
         if (sensorDelegate != null) {
             XposedBridge.hookAllMethods(sensorDelegate, "findMainLightSensor", new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
-                    if (param.getResult() == null && param.args != null && param.args.length >= 1) {
+                    if (param.getResult() == null) {
                         try {
                             Object sensor = XposedHelpers.callMethod(
-                                    param.thisObject, "findSensor", param.args[0], "android.sensor.light", 5);
+                                    param.thisObject, "findSensorByName", "android.sensor.light");
                             if (sensor != null) {
                                 param.setResult(sensor);
                             }
@@ -288,15 +412,16 @@ public class SystemPolishHook implements IXposedHookLoadPackage {
             XposedBridge.hookAllMethods(sensorDelegate, "findAuxLightSensor", new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
-                    if (param.args != null && param.args.length >= 2) {
-                        param.args[1] = "xiaomi.sensor.lux_b";
+                    if (param.args != null && param.args.length >= 1) {
+                        param.args[0] = "xiaomi.sensor.lux_b";
                     }
                 }
             });
             XposedBridge.log(TAG + "Hooked SensorDelegate dual-ALS (android.sensor.light + xiaomi.sensor.lux_b)");
         }
 
-        // 5. Remap OPPO proprietary UI haptic feedback constants (300..320) to standard Android constants
+        // 5. Remap OPPO proprietary UI haptic feedback constants (300..320) & Gboard TEXT_HANDLE_MOVE (9)
+        //    in VibratorManagerService.performHapticFeedbackInternal to standard Android constants
         Class<?> vibSvc = XposedHelpers.findClassIfExists(
                 "com.android.server.vibrator.VibratorManagerService", cl);
         if (vibSvc != null) {
@@ -311,11 +436,91 @@ public class SystemPolishHook implements IXposedHookLoadPackage {
                             // other 300..320 = ColorOS UI press -> KEYBOARD_TAP / VIRTUAL_KEY (6)
                             int mapped = (constant == 307 || constant == 302 || constant == 303) ? 4 : 6;
                             param.args[3] = mapped;
+                        } else if (constant == 9) {
+                            // TEXT_HANDLE_MOVE (9) is unsupported on Xiaomi HAL -> CLOCK_TICK (4) for Gboard
+                            param.args[3] = 4;
                         }
                     }
                 }
             });
-            XposedBridge.log(TAG + "Hooked VibratorManagerService.performHapticFeedbackInternal (300..320 remap)");
+            XposedBridge.log(TAG + "Hooked VibratorManagerService.performHapticFeedbackInternal (300..320 + 9 remap)");
+        }
+
+        // 5b. System-wide aw86927 O-Haptics bridge: route OplusVibratorManager directly to Xiaomi's
+        //     native android.hardware.vibrator.IVibrator/default HAL and eliminate getExtension error spam
+        Class<?> oplusVibMgr = XposedHelpers.findClassIfExists(
+                "com.android.server.vibrator.OplusVibratorManager", cl);
+        if (oplusVibMgr != null) {
+            XC_MethodHook noopVoid = new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    param.setResult(null);
+                }
+            };
+            XposedBridge.hookAllMethods(oplusVibMgr, "getOplusVibrator", noopVoid);
+            XposedBridge.hookAllMethods(oplusVibMgr, "isAvailable", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    param.setResult(Boolean.TRUE);
+                }
+            });
+            XposedBridge.hookAllMethods(oplusVibMgr, "perform", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    int effectId = (param.args != null && param.args.length > 0 && param.args[0] instanceof Integer)
+                            ? (Integer) param.args[0] : 0;
+                    byte strength = (param.args != null && param.args.length > 1 && param.args[1] instanceof Byte)
+                            ? (Byte) param.args[1] : 1;
+                    param.setResult(xiaomiVibPerform(effectId, strength));
+                }
+            });
+            XposedBridge.hookAllMethods(oplusVibMgr, "linearMotorVibratorOn", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    int effectId = (param.args != null && param.args.length > 0 && param.args[0] instanceof Integer)
+                            ? (Integer) param.args[0] : 0;
+                    int rawStr = (param.args != null && param.args.length > 1 && param.args[1] instanceof Integer)
+                            ? (Integer) param.args[1] : 2;
+                    byte strength = (rawStr <= 1) ? (byte) 0 : (rawStr == 2 ? (byte) 1 : (byte) 2);
+                    xiaomiVibPerform(effectId, strength);
+                    param.setResult(null);
+                }
+            });
+            XC_MethodHook offHook = new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    xiaomiVibOff();
+                    param.setResult(null);
+                }
+            };
+            XposedBridge.hookAllMethods(oplusVibMgr, "linearMotorVibratorOff", offHook);
+            XposedBridge.hookAllMethods(oplusVibMgr, "off", offHook);
+            XposedBridge.hookAllMethods(oplusVibMgr, "stop", offHook);
+            XposedBridge.hookAllMethods(oplusVibMgr, "on", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    int ms = (param.args != null && param.args.length > 0 && param.args[0] instanceof Integer)
+                            ? (Integer) param.args[0] : 15;
+                    xiaomiVibOn(ms);
+                    param.setResult(null);
+                }
+            });
+            XC_MethodHook clickFallback = new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    xiaomiVibPerform(0, (byte) 1);
+                    param.setResult(null);
+                }
+            };
+            XposedBridge.hookAllMethods(oplusVibMgr, "performHe", clickFallback);
+            XposedBridge.hookAllMethods(oplusVibMgr, "performEnvelope", clickFallback);
+            XposedBridge.hookAllMethods(oplusVibMgr, "performRtp", clickFallback);
+            for (String m : new String[]{
+                    "init", "setAmplitude", "setDynamicScale", "setF0", "setHapticParam",
+                    "setVibratorTouchStyle", "setVmax", "performHeParam", "setPowerOnVibratorSwitch"}) {
+                XposedBridge.hookAllMethods(oplusVibMgr, m, noopVoid);
+            }
+            XposedBridge.log(TAG + "Hooked OplusVibratorManager -> Xiaomi aw86927 IVibrator/default");
         }
 
         // 6. Silence ColorTouchNodeManagerService IOplusTouch NPE spam in system_server
@@ -366,9 +571,26 @@ public class SystemPolishHook implements IXposedHookLoadPackage {
         Class<?> rrPolicy = XposedHelpers.findClassIfExists(
                 "com.android.server.wm.OplusRefreshRatePolicyImpl", cl);
         if (rrPolicy != null) {
+            // Keep PRIORITY_FOD_SHOW (keepHighRefreshRate) at 120Hz (rateId=3, warhol's native LHBM rate)
+            // instead of 144Hz so FOD scan never triggers a 120<->144Hz OLED gamma/brightness flash!
+            XposedBridge.hookAllMethods(rrPolicy, "keepHighRefreshRate", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    sInKeepHighRefreshRate.set(Boolean.TRUE);
+                }
+
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    sInKeepHighRefreshRate.set(Boolean.FALSE);
+                }
+            });
             XposedBridge.hookAllMethods(rrPolicy, "getMaxRateIdInLimit144", new XC_MethodHook() {
                 @Override
                 protected void beforeHookedMethod(MethodHookParam param) {
+                    if (Boolean.TRUE.equals(sInKeepHighRefreshRate.get())) {
+                        param.setResult(3); // 120Hz for FOD LHBM stability
+                        return;
+                    }
                     try {
                         int maxId = XposedHelpers.getIntField(param.thisObject, "mSupportMaxRefreshId");
                         if (maxId == 4) {
@@ -377,7 +599,7 @@ public class SystemPolishHook implements IXposedHookLoadPackage {
                     } catch (Throwable ignored) {}
                 }
             });
-            XposedBridge.log(TAG + "Hooked OplusRefreshRatePolicyImpl.getMaxRateIdInLimit144 (allow 144Hz)");
+            XposedBridge.log(TAG + "Hooked OplusRefreshRatePolicyImpl (144Hz UI + 120Hz FOD LHBM lock)");
         }
 
         // Promote per-app 120Hz (rateId=3) entries from refresh_rate_config.xml to 144Hz (rateId=4)
@@ -477,6 +699,44 @@ public class SystemPolishHook implements IXposedHookLoadPackage {
             XposedBridge.hookAllMethods(caoExt, "checkFreezeProc", returnTrue);
             XposedBridge.hookAllMethods(caoExt, "checkUnfreezeProc", returnTrue);
             XposedBridge.log(TAG + "Hooked CachedAppOptimizerExtImpl.checkFreezeProc/checkUnfreezeProc (native cgroup v2 freezer)");
+        }
+
+        // 12. Silence missing OPPO vendor HAL logcat spam in system_server:
+        //     - HidlDisplayPanelFeature.getService() (170x getHidlDisplayPanelFeatureService error)
+        //     - Biometrics Fingerprint & Face HealthMonitor.start/stop (134x false "Daemon is restarting")
+        Class<?> hidlPanel = XposedHelpers.findClassIfExists(
+                "com.android.server.display.util.HidlDisplayPanelFeature", cl);
+        if (hidlPanel != null) {
+            XposedBridge.hookAllMethods(hidlPanel, "getService", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    param.setResult(null);
+                }
+            });
+            XposedBridge.hookAllMethods(hidlPanel, "isAvailable", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    param.setResult(Boolean.FALSE);
+                }
+            });
+            XposedBridge.log(TAG + "Hooked HidlDisplayPanelFeature.getService/isAvailable (no-op)");
+        }
+
+        XC_MethodHook hmNoop = new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                param.setResult(null);
+            }
+        };
+        for (String hmClsName : new String[]{
+                "com.android.server.biometrics.sensors.fingerprint.util.HealthMonitor",
+                "com.android.server.biometrics.sensors.face.util.HealthMonitor"}) {
+            Class<?> hmCls = XposedHelpers.findClassIfExists(hmClsName, cl);
+            if (hmCls != null) {
+                XposedBridge.hookAllMethods(hmCls, "start", hmNoop);
+                XposedBridge.hookAllMethods(hmCls, "stop", hmNoop);
+                XposedBridge.log(TAG + "Hooked " + hmClsName + ".start/stop (no-op)");
+            }
         }
     }
 }

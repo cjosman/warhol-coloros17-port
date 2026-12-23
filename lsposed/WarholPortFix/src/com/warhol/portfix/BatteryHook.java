@@ -46,6 +46,26 @@ public class BatteryHook implements IXposedHookLoadPackage {
         }
     }
 
+    private static String readSysStr(String path) {
+        BufferedReader br = null;
+        try {
+            br = new BufferedReader(new FileReader(path));
+            String s = br.readLine();
+            return s == null ? "" : s.trim();
+        } catch (Throwable ignored) {
+            return "";
+        } finally {
+            if (br != null) {
+                try { br.close(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    private static boolean isHardwareBypassActive() {
+        String s = readSysStr("/sys/class/power_supply/primary_chg/bypass_mode").toLowerCase();
+        return s.contains("bypass") && !s.contains("off");
+    }
+
     private static boolean isWirelessPlugged() {
         return readSysInt("/sys/class/power_supply/wireless/online", 0) == 1;
     }
@@ -232,13 +252,90 @@ public class BatteryHook implements IXposedHookLoadPackage {
                         param.setResult(isFastCharging() ? "1" : "0");
                     } else if (flag == 24) {
                         int susp = readSysInt("/sys/class/power_supply/battery/input_suspend", 0);
-                        param.setResult(susp == 1 ? "1" : "0");
+                        param.setResult((susp == 1 || isHardwareBypassActive()) ? "1" : "0");
+                    } else if (flag == 25) {
+                        param.setResult(isHardwareBypassActive() ? "1" : "0");
                     } else {
                         param.setResult("-1");
                     }
                 }
             });
             hooked++;
+
+            // Bridge setChgConfig (charging limit, stop/resume, bypass) + silence missing ICharger HAL
+            XposedBridge.hookAllMethods(featCls, "setChgConfig", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (param.args != null && param.args.length >= 2 && param.args[0] instanceof Integer) {
+                        int flag = (Integer) param.args[0];
+                        String val = param.args[1] != null ? param.args[1].toString().trim() : "";
+                        if (flag == 5) {
+                            // Stop/resume charging: "4++<isStop>+<lvl>+<type>+<lvl>"
+                            if (val.startsWith("4++1")) {
+                                writeSysStr("/sys/class/power_supply/battery/input_suspend", "1");
+                            } else if (val.startsWith("4++0")) {
+                                writeSysStr("/sys/class/power_supply/battery/input_suspend", "0");
+                            }
+                        } else if (flag == 14) {
+                            // Regular charging limit switch: "2++<en>+<lvl>"
+                            if (val.startsWith("2++0")) {
+                                writeSysStr("/sys/class/power_supply/battery/input_suspend", "0");
+                            }
+                        } else if (flag == 13) {
+                            // Life mode: "3++<en>+<lvl>"
+                            if (val.startsWith("3++0")) {
+                                writeSysStr("/sys/class/power_supply/battery/input_suspend", "0");
+                            }
+                        } else if (flag == 25) {
+                            // Bypass charging: "1+switch=1" / "1+switch=0" (ChargeBridge also handles uid=0)
+                            if (val.contains("switch=1")) {
+                                writeSysStr("/sys/class/power_supply/primary_chg/bypass_mode", "1");
+                            } else if (val.contains("switch=0")) {
+                                writeSysStr("/sys/class/power_supply/primary_chg/bypass_mode", "0");
+                            }
+                        }
+                    }
+                    param.setResult(0);
+                }
+            });
+            hooked++;
+
+            XposedBridge.hookAllMethods(featCls, "setPsyMmiChgEn", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (param.args != null && param.args.length > 0 && param.args[0] != null) {
+                        String val = param.args[0].toString().trim();
+                        boolean en = "1".equals(val) || "true".equalsIgnoreCase(val);
+                        writeSysStr("/sys/class/power_supply/battery/input_suspend", en ? "0" : "1");
+                    }
+                    param.setResult(null);
+                }
+            });
+            hooked++;
+
+            XposedBridge.hookAllMethods(featCls, "setWirelessUserSleepMode", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (param.args != null && param.args.length > 0 && param.args[0] != null) {
+                        String val = param.args[0].toString().trim();
+                        boolean sleep = "1".equals(val) || "true".equalsIgnoreCase(val) || "enable".equalsIgnoreCase(val);
+                        writeSysStr("/sys/class/power_supply/wireless/set_rx_sleep", sleep ? "1" : "0");
+                    }
+                    param.setResult(null);
+                }
+            });
+            hooked++;
+
+            // Clean no-ops for OPPO-only charger config setters (return 0 = success, stops HAL spam)
+            hookZero(featCls, "setSmartCoolDown");
+            hookZero(featCls, "setSmartChgMode");
+            hookZero(featCls, "setCustomSelectChgMode");
+            hookZero(featCls, "setPsySlowChgEnable");
+            hookZero(featCls, "setChargingModeInGsmCall");
+            hookZero(featCls, "setBatteryLogPush");
+            hookZero(featCls, "setChgOlcConfig");
+            hookZero(featCls, "setChgRusConfig");
+            hooked += 8;
 
             XposedBridge.hookAllMethods(featCls, "getPsyChargeTech", new XC_MethodHook() {
                 @Override
